@@ -1,1 +1,232 @@
-loadstring(game:HttpGet('https://raw.githubusercontent.com/EdgeIY/infiniteyield/master/source'))()
+-- LocalScript (place in StarterGui)
+-- Features:
+-- • Black, curved GUI with top drag bar
+-- • One button: "Farm Wins (Earth)" (toggles farming)
+-- • Teleports repeatedly between all parts named "earth" in Workspace
+-- • Click the button again to stop farming and reset your character
+
+local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+
+local player = Players.LocalPlayer
+local playerGui = player:WaitForChild("PlayerGui")
+
+-- Create ScreenGui
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name = "PRANZ HUB"
+screenGui.Parent = playerGui
+screenGui.ResetOnSpawn = false
+
+-- Main Frame
+local frame = Instance.new("Frame")
+frame.Size = UDim2.new(0, 300, 0, 140)
+frame.Position = UDim2.new(0.35, 0, 0.35, 0)
+frame.BackgroundColor3 = Color3.fromRGB(10, 10, 10)
+frame.BorderSizePixel = 0
+frame.Parent = screenGui
+
+local frameCorner = Instance.new("UICorner")
+frameCorner.CornerRadius = UDim.new(0, 12)
+frameCorner.Parent = frame
+
+local frameStroke = Instance.new("UIStroke")
+frameStroke.Thickness = 1
+frameStroke.Color = Color3.fromRGB(40, 40, 40)
+frameStroke.Parent = frame
+
+-- Header (drag handle)
+local header = Instance.new("Frame")
+header.Size = UDim2.new(1, 0, 0, 36)
+header.Position = UDim2.new(0, 0, 0, 0)
+header.BackgroundColor3 = Color3.fromRGB(20, 20, 20)
+header.BorderSizePixel = 0
+header.Parent = frame
+
+local headerCorner = Instance.new("UICorner")
+headerCorner.CornerRadius = UDim.new(0, 12)
+headerCorner.Parent = header
+-- Clip only top corners: hack by overlaying header on top of frame corners
+headerCorner.CornerRadius = UDim.new(0, 12)
+
+local title = Instance.new("TextLabel")
+title.Size = UDim2.new(1, -60, 1, 0)
+title.Position = UDim2.new(0, 12, 0, 0)
+title.BackgroundTransparency = 1
+title.Text = "Farm GUI"
+title.Font = Enum.Font.SourceSansBold
+title.TextSize = 18
+title.TextColor3 = Color3.fromRGB(235, 235, 235)
+title.TextXAlignment = Enum.TextXAlignment.Left
+title.Parent = header
+
+local status = Instance.new("TextLabel")
+status.Size = UDim2.new(0, 120, 1, 0)
+status.AnchorPoint = Vector2.new(1, 0)
+status.Position = UDim2.new(1, -12, 0, 0)
+status.BackgroundTransparency = 1
+status.Text = "Stopped"
+status.Font = Enum.Font.SourceSans
+status.TextSize = 14
+status.TextColor3 = Color3.fromRGB(200, 200, 200)
+status.Parent = header
+
+-- Body / Button
+local body = Instance.new("Frame")
+body.Size = UDim2.new(1, 0, 1, -36)
+body.Position = UDim2.new(0, 0, 0, 36)
+body.BackgroundTransparency = 1
+body.Parent = frame
+
+local farmButton = Instance.new("TextButton")
+farmButton.Size = UDim2.new(0, 220, 0, 60)
+farmButton.Position = UDim2.new(0.5, -110, 0.5, -30)
+farmButton.BackgroundColor3 = Color3.fromRGB(170, 40, 40) -- red = stopped
+farmButton.BorderSizePixel = 0
+farmButton.Font = Enum.Font.SourceSansBold
+farmButton.TextSize = 16
+farmButton.TextColor3 = Color3.fromRGB(245, 245, 245)
+farmButton.Text = "Farm Wins (Earth)"
+farmButton.Parent = body
+
+local btnCorner = Instance.new("UICorner")
+btnCorner.CornerRadius = UDim.new(0, 10)
+btnCorner.Parent = farmButton
+
+local btnStroke = Instance.new("UIStroke")
+btnStroke.Thickness = 1
+btnStroke.Color = Color3.fromRGB(60, 60, 60)
+btnStroke.Parent = farmButton
+
+-- small helper text under the button
+local hint = Instance.new("TextLabel")
+hint.Size = UDim2.new(1, -24, 0, 18)
+hint.Position = UDim2.new(0, 12, 1, -22)
+hint.BackgroundTransparency = 1
+hint.Text = "Click to start. Click again to stop & reset."
+hint.Font = Enum.Font.SourceSans
+hint.TextSize = 12
+hint.TextColor3 = Color3.fromRGB(170, 170, 170)
+hint.TextXAlignment = Enum.TextXAlignment.Left
+hint.Parent = body
+
+-- Drag behavior (drag the header)
+local dragging, dragInput, dragStart, startPos
+local function update(input)
+	local delta = input.Position - dragStart
+	frame.Position = UDim2.new(
+		math.clamp(startPos.X.Scale, 0, 1),
+		startPos.X.Offset + delta.X,
+		math.clamp(startPos.Y.Scale, 0, 1),
+		startPos.Y.Offset + delta.Y
+	)
+end
+
+header.InputBegan:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		dragging = true
+		dragStart = input.Position
+		startPos = frame.Position
+
+		input.Changed:Connect(function()
+			if input.UserInputState == Enum.UserInputState.End then
+				dragging = false
+			end
+		end)
+	end
+end)
+
+header.InputChanged:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+		dragInput = input
+	end
+end)
+
+UserInputService.InputChanged:Connect(function(input)
+	if input == dragInput and dragging then
+		update(input)
+	end
+end)
+
+-- Farming logic
+local farming = false
+local farmTask -- will hold the task.spawn thread
+
+local function getEarthParts()
+	local t = {}
+	for _, obj in ipairs(workspace:GetDescendants()) do
+		if obj:IsA("BasePart") and string.lower(obj.Name) == "earth" then
+			table.insert(t, obj)
+		end
+	end
+	return t
+end
+
+local function resetCharacter()
+	local char = player.Character
+	if char then
+		local humanoid = char:FindFirstChildOfClass("Humanoid")
+		if humanoid then
+			-- reset by setting health to 0
+			pcall(function() humanoid.Health = 0 end)
+		end
+	end
+end
+
+local function startFarming()
+	-- safety: avoid starting multiple loops
+	if farmTask then return end
+
+	farmTask = task.spawn(function()
+		while farming do
+			local parts = getEarthParts()
+			if #parts == 0 then
+				status.Text = "No 'earth' parts found"
+				task.wait(1)
+			else
+				status.Text = "Farming..."
+				-- cycle through found parts
+				for _, part in ipairs(parts) do
+					if not farming then break end
+					local char = player.Character
+					if char and char:FindFirstChild("HumanoidRootPart") and part and part:IsDescendantOf(game) then
+						-- teleport slightly above the part
+						char.HumanoidRootPart.CFrame = part.CFrame + Vector3.new(0, 3, 0)
+					end
+					-- small wait so teleporting is fast but not instant spam (adjust if you want faster/slower)
+					task.wait(0.12)
+				end
+			end
+		end
+		-- finished farming
+		farmTask = nil
+	end)
+end
+
+-- Button click toggles farming
+farmButton.MouseButton1Click:Connect(function()
+	if farming then
+		-- stop
+		farming = false
+		farmButton.Text = "Farm Wins (Earth)"
+		farmButton.BackgroundColor3 = Color3.fromRGB(170, 40, 40) -- red
+		status.Text = "Stopping..."
+		-- give a short moment to ensure loop ends, then reset
+		task.delay(0.15, function()
+			resetCharacter()
+			status.Text = "Stopped"
+		end)
+	else
+		-- start
+		farming = true
+		farmButton.Text = "Stop Farming (Click to stop)"
+		farmButton.BackgroundColor3 = Color3.fromRGB(40, 150, 60) -- green
+		status.Text = "Preparing..."
+		startFarming()
+	end
+end)
+
+-- Keep references up-to-date on respawn
+player.CharacterAdded:Connect(function()
+	-- small delay so HRP exists
+	task.wait(0.2)
+end)
